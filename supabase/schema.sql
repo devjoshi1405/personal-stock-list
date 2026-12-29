@@ -55,10 +55,14 @@ create index if not exists bills_user_id_created_at_idx
 create index if not exists bill_items_bill_id_idx
   on public.bill_items (bill_id);
 
+create index if not exists bill_items_product_id_idx
+  on public.bill_items (product_id);
+
 -- Normalize product name/variant and bill title whitespace on write.
 create or replace function public.trim_product_fields()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.name := btrim(new.name);
@@ -75,6 +79,7 @@ create trigger trg_trim_product_fields
 create or replace function public.trim_bill_fields()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.title := btrim(coalesce(new.title, ''));
@@ -318,3 +323,7 @@ $$;
 
 revoke all on function public.save_bill(uuid, text, timestamptz, jsonb) from public, anon;
 grant execute on function public.save_bill(uuid, text, timestamptz, jsonb) to authenticated;
+
+-- Ensure Data API grants match our auth model (authenticated only; RLS still enforces ownership)
+revoke all on table public.products, public.bills, public.bill_items from anon;
+grant select, insert, update, delete on table public.products, public.bills, public.bill_items to authenticated;
