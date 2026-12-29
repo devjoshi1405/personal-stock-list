@@ -29,6 +29,48 @@ export function toDateInputValue(isoString?: string): string {
 }
 
 /**
+ * Returns local YYYY-MM-DD for <input type="date">, shifted by daysOffset from today.
+ */
+export function offsetDateInputValue(daysOffset: number): string {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + daysOffset);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns "Today", "Tomorrow", "Day after", or null for any YYYY-MM-DD or ISO date string.
+ */
+export function getRelativeDateLabel(dateStrOrIso: string): string | null {
+  const targetStr = /^\d{4}-\d{2}-\d{2}$/.test(dateStrOrIso.trim())
+    ? dateStrOrIso.trim()
+    : toDateInputValue(dateStrOrIso);
+
+  if (targetStr === offsetDateInputValue(0)) return 'Today';
+  if (targetStr === offsetDateInputValue(1)) return 'Tomorrow';
+  if (targetStr === offsetDateInputValue(2)) return 'Day after';
+  return null;
+}
+
+/**
+ * Formats YYYY-MM-DD or ISO date string as a short label (e.g. "30 Dec").
+ */
+export function formatShortDate(dateStrOrIso: string): string {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(dateStrOrIso.trim())
+    ? dateInputToIso(dateStrOrIso)
+    : dateStrOrIso;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return dateStrOrIso;
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+  }).format(date);
+}
+
+/**
  * Converts a local YYYY-MM-DD date input string into an ISO timestamp
  * without shifting days across timezones (e.g., IST UTC+5:30).
  */

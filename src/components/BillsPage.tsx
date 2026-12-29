@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { dbPriceToPaise, formatINR } from '../lib/money';
-import { formatBillDate, getBillDisplayTitle } from '../lib/share';
+import { formatBillDate, getBillDisplayTitle, getRelativeDateLabel } from '../lib/share';
 import type { BillWithItems } from '../types/database';
 
 interface BillsPageProps {
@@ -153,6 +153,7 @@ export function BillsPage({
           {filteredBills.map((bill) => {
             const totalPaise = dbPriceToPaise(bill.total);
             const totalQty = bill.bill_items.reduce((sum, item) => sum + item.qty, 0);
+            const relLabel = getRelativeDateLabel(bill.created_at);
             return (
               <li key={bill.id}>
                 <button
@@ -161,9 +162,22 @@ export function BillsPage({
                   className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-teal-300 active:scale-[0.99]"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-slate-900">
-                      {getBillDisplayTitle(bill)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {getBillDisplayTitle(bill)}
+                      </p>
+                      {relLabel && (
+                        <span
+                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                            relLabel === 'Today'
+                              ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                              : 'bg-sky-50 text-sky-800 border border-sky-200'
+                          }`}
+                        >
+                          {relLabel}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="h-3.5 w-3.5" />

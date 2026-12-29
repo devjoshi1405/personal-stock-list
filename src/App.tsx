@@ -18,8 +18,16 @@ import { Toast, type ToastMessage, type ToastType } from './components/Toast';
 import { useAuth } from './hooks/useAuth';
 import { useBills } from './hooks/useBills';
 import { useProducts } from './hooks/useProducts';
+import {
+  createDraftList,
+  createInitialDraftStore,
+  getDraftItemCount,
+  loadDraftStore,
+  saveDraftStore,
+  type DraftStoreState,
+} from './lib/drafts';
 import { dbPriceToPaise } from './lib/money';
-import { toDateInputValue } from './lib/share';
+import { offsetDateInputValue, toDateInputValue } from './lib/share';
 import { isSupabaseConfigured } from './lib/supabase';
 import type { AppTab, BillWithItems, DraftBillItem } from './types/database';
 
@@ -61,10 +69,8 @@ export function App() {
   } = useBills(user?.id);
 
   const [tab, setTab] = useState<AppTab>('new-bill');
-  const [editingBillId, setEditingBillId] = useState<string | null>(null);
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftDate, setDraftDate] = useState(() => toDateInputValue());
-  const [draftItems, setDraftItems] = useState<Record<string, DraftBillItem>>({});
+  const [draftStore, setDraftStore] = useState<DraftStoreState>(() => createInitialDraftStore());
+  const loadedUserIdRef = useRef<string | null>(null);
   const [selectedBill, setSelectedBill] = useState<BillWithItems | null>(null);
   const [printBill, setPrintBill] = useState<BillWithItems | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -84,79 +90,181 @@ export function App() {
     };
   }, []);
 
-  // Reset local draft state when logging out or switching users
+  // Load user's saved multi-list drafts from localStorage when logging in
   useEffect(() => {
     if (!user) {
-      setEditingBillId(null);
-      setDraftTitle('');
-      setDraftDate(toDateInputValue());
-      setDraftItems({});
+      loadedUserIdRef.current = null;
+      setDraftStore(createInitialDraftStore());
       setSelectedBill(null);
       setPrintBill(null);
       setTab('new-bill');
+      return;
+    }
+
+    if (loadedUserIdRef.current !== user.id) {
+      loadedUserIdRef.current = user.id;
+      setDraftStore(loadDraftStore(user.id));
     }
   }, [user]);
 
-  const handleSetItemQty = useCallback((item: Omit<DraftBillItem, 'qty'>, qty: number) => {
-    setDraftItems((prev) => {
-      // Keep snapshot items in draft even when qty becomes 0 so user can raise them again
-      // with their original saved price intact while editing/duplicating.
-      if (qty === 0 && !item.is_snapshot) {
-        const next = { ...prev };
-        delete next[item.key];
-        return next;
+  // Persist open draft lists per user so nothing is lost across refreshes
+  useEffect(() => {
+    if (!user || loadedUserIdRef.current !== user.id) return;
+    saveDraftStore(user.id, draftStore);
+  }, [user, draftStore]);
+
+  const activeDraft =
+    draftStore.lists.find((l) => l.id === draftStore.activeId) ?? draftStore.lists[0];
+
+  const handleSelectDraft = useCallback((id: string) => {
+    setDraftStore((prev) => ({ ...prev, activeId: id }));
+  }, []);
+
+  const handleCreateDraft = useCallback((title: string, date: string) => {
+    const created = createDraftList({ title, date });
+    setDraftStore((prev) => ({
+      activeId: created.id,
+      lists: [...prev.lists, created],
+    }));
+  }, []);
+
+  const handleUpdateDraftMeta = useCallback((title: string, date: string) => {
+    setDraftStore((prev) => ({
+      ...prev,
+      lists: prev.lists.map((list) =>
+        list.id === prev.activeId
+          ? { ...list, title, date, updatedAt: Date.now() }
+          : list
+      ),
+    }));
+  }, []);
+
+  const handleCloseDraft = useCallback((id: string) => {
+    setDraftStore((prev) => {
+      const remaining = prev.lists.filter((list) => list.id !== id);
+      if (remaining.length === 0) {
+        return createInitialDraftStore();
       }
+      const nextActiveId =
+        prev.activeId === id ? remaining[remaining.length - 1].id : prev.activeId;
       return {
-        ...prev,
-        [item.key]: { ...item, qty },
+        activeId: nextActiveId,
+        lists: remaining,
       };
     });
   }, []);
 
-  const handleResetDraft = useCallback(() => {
-    setEditingBillId(null);
-    setDraftTitle('');
-    setDraftDate(toDateInputValue());
-    setDraftItems({});
+  const handleSetItemQty = useCallback((item: Omit<DraftBillItem, 'qty'>, qty: number) => {
+    setDraftStore((prev) => ({
+      ...prev,
+      lists: prev.lists.map((list) => {
+        if (list.id !== prev.activeId) return list;
+
+        // Keep snapshot items in draft even at qty 0 so original saved price stays intact.
+        if (qty === 0 && !item.is_snapshot) {
+          const nextItems = { ...list.items };
+          delete nextItems[item.key];
+          return { ...list, items: nextItems, updatedAt: Date.now() };
+        }
+
+        return {
+          ...list,
+          items: { ...list.items, [item.key]: { ...item, qty } },
+          updatedAt: Date.now(),
+        };
+      }),
+    }));
+  }, []);
+
+  const handleClearDraftItems = useCallback(() => {
+    setDraftStore((prev) => ({
+      ...prev,
+      lists: prev.lists.map((list) => {
+        if (list.id !== prev.activeId) return list;
+        if (!list.editingBillId) {
+          return { ...list, items: {}, updatedAt: Date.now() };
+        }
+        // When editing a saved bill, zero out snapshot items so user can re-add with original prices.
+        const zeroed: Record<string, DraftBillItem> = {};
+        for (const [k, v] of Object.entries(list.items)) {
+          if (v.is_snapshot) zeroed[k] = { ...v, qty: 0 };
+        }
+        return { ...list, items: zeroed, updatedAt: Date.now() };
+      }),
+    }));
   }, []);
 
   const handleEditBill = useCallback(
     (bill: BillWithItems) => {
-      setEditingBillId(bill.id);
-      setDraftTitle(bill.title);
-      setDraftDate(toDateInputValue(bill.created_at));
-      setDraftItems(buildDraftItemsFromBill(bill));
+      setDraftStore((prev) => {
+        const existing = prev.lists.find((l) => l.editingBillId === bill.id);
+        if (existing) {
+          return { ...prev, activeId: existing.id };
+        }
+        const editorDraft = createDraftList({
+          editingBillId: bill.id,
+          title: bill.title,
+          date: toDateInputValue(bill.created_at),
+          items: buildDraftItemsFromBill(bill),
+        });
+        return {
+          activeId: editorDraft.id,
+          lists: [...prev.lists, editorDraft],
+        };
+      });
       setTab('new-bill');
-      showToast('info', 'Editing bill. Saved item prices are preserved.');
+      showToast('info', 'Opened bill in a new list tab. Other open lists are saved.');
     },
     [showToast]
   );
 
   const handleDuplicateBill = useCallback(
     (bill: BillWithItems) => {
-      setEditingBillId(null);
-      setDraftTitle(bill.title.trim() ? `${bill.title.trim()} (Copy)` : '');
-      setDraftDate(toDateInputValue());
-      setDraftItems(buildDraftItemsFromBill(bill));
+      const copyDraft = createDraftList({
+        editingBillId: null,
+        title: bill.title.trim() ? `${bill.title.trim()} (Copy)` : '',
+        date: toDateInputValue(),
+        items: buildDraftItemsFromBill(bill),
+      });
+      setDraftStore((prev) => ({
+        activeId: copyDraft.id,
+        lists: [...prev.lists, copyDraft],
+      }));
       setTab('new-bill');
-      showToast('info', 'Bill duplicated. Update quantities or save as new.');
+      showToast('info', 'Duplicated into a new list tab.');
     },
     [showToast]
   );
 
+  const handleStartNewBillFromBillsPage = useCallback(() => {
+    setDraftStore((prev) => {
+      const current = prev.lists.find((l) => l.id === prev.activeId);
+      if (current && getDraftItemCount(current) === 0 && !current.editingBillId) {
+        return prev;
+      }
+      const next = createDraftList({
+        date: offsetDateInputValue(Math.min(prev.lists.length, 7)),
+      });
+      return {
+        activeId: next.id,
+        lists: [...prev.lists, next],
+      };
+    });
+    setTab('new-bill');
+  }, []);
+
   const handleBillSaved = useCallback(
-    (savedBill: BillWithItems, wasEdit: boolean) => {
-      handleResetDraft();
+    (savedBill: BillWithItems, savedDraftId: string, wasEdit: boolean) => {
+      handleCloseDraft(savedDraftId);
       setTab('bills');
       setSelectedBill(savedBill);
-      showToast('success', wasEdit ? 'Bill updated!' : 'Bill saved!');
+      showToast('success', wasEdit ? 'Bill updated!' : 'List saved!');
     },
-    [handleResetDraft, showToast]
+    [handleCloseDraft, showToast]
   );
 
   const handlePrintBill = useCallback((bill: BillWithItems) => {
     setPrintBill(bill);
-    // Let React render the dedicated print-only receipt before calling window.print()
     window.setTimeout(() => {
       window.print();
     }, 80);
@@ -169,12 +277,10 @@ export function App() {
     }
   }, [signOut, showToast]);
 
-  // 1. Missing .env setup notice
   if (!isSupabaseConfigured) {
     return <SetupNotice />;
   }
 
-  // 2. Checking existing session
   if (authLoading) {
     return (
       <div className="min-h-dvh bg-[#f6f5f1] flex flex-col items-center justify-center gap-3 text-slate-600">
@@ -184,18 +290,16 @@ export function App() {
     );
   }
 
-  // 3. Login / Sign up screen
   if (!user) {
     return <AuthForm initialError={authError} onSignIn={signIn} onSignUp={signUp} />;
   }
 
-  // Keep selected bill in sync if list refreshed
   const activeSelectedBill = selectedBill
     ? bills.find((b) => b.id === selectedBill.id) ?? selectedBill
     : null;
 
   const navItems: Array<{ id: AppTab; label: string; icon: typeof PlusCircle }> = [
-    { id: 'new-bill', label: 'New Bill', icon: PlusCircle },
+    { id: 'new-bill', label: draftStore.lists.length > 1 ? `Lists (${draftStore.lists.length})` : 'New Bill', icon: PlusCircle },
     { id: 'bills', label: 'Saved Bills', icon: FileText },
     { id: 'products', label: 'Products', icon: Package },
   ];
@@ -262,14 +366,14 @@ export function App() {
               productsError={productsError}
               onRefreshProducts={() => void refreshProducts()}
               onGoToProducts={() => setTab('products')}
-              editingBillId={editingBillId}
-              draftTitle={draftTitle}
-              draftDate={draftDate}
-              draftItems={draftItems}
-              onChangeDraftTitle={setDraftTitle}
-              onChangeDraftDate={setDraftDate}
+              draftLists={draftStore.lists}
+              activeDraft={activeDraft}
+              onSelectDraft={handleSelectDraft}
+              onCreateDraft={handleCreateDraft}
+              onUpdateDraftMeta={handleUpdateDraftMeta}
+              onCloseDraft={handleCloseDraft}
               onSetItemQty={handleSetItemQty}
-              onResetDraft={handleResetDraft}
+              onClearDraftItems={handleClearDraftItems}
               onSaveBill={saveBill}
               onBillSaved={handleBillSaved}
               onToast={showToast}
@@ -283,10 +387,7 @@ export function App() {
               error={billsError}
               onRefresh={() => void refreshBills()}
               onSelectBill={(bill) => setSelectedBill(bill)}
-              onStartNewBill={() => {
-                if (editingBillId) handleResetDraft();
-                setTab('new-bill');
-              }}
+              onStartNewBill={handleStartNewBillFromBillsPage}
             />
           )}
 
