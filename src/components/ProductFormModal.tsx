@@ -39,10 +39,23 @@ export function ProductFormModal({
     } else {
       setName('');
       setVariant('');
-      setCategory(categories[0] ?? 'Other');
+      setCategory((prev) =>
+        prev && categories.some((c) => c.toLowerCase() === prev.toLowerCase())
+          ? prev
+          : categories[0] ?? 'Other'
+      );
       setPrice('');
     }
-  }, [open, editingProduct, categories]);
+    // Intentionally exclude `categories` so managing categories mid-form never wipes typed fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingProduct]);
+
+  useEffect(() => {
+    if (!open || editingProduct) return;
+    if (!category && categories.length > 0) {
+      setCategory(categories[0]);
+    }
+  }, [open, editingProduct, category, categories]);
 
   if (!open) return null;
 

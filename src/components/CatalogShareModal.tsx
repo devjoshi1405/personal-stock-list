@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import {
@@ -82,6 +82,9 @@ export function CatalogShareModal({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
+  const onLoadMySharesRef = useRef(onLoadMyShares);
+  onLoadMySharesRef.current = onLoadMyShares;
+
   useEffect(() => {
     if (!open) return;
     setShareError(null);
@@ -89,8 +92,8 @@ export function CatalogShareModal({
     setLatestShare(null);
     setPreview(null);
     setCodeInput('');
-    onLoadMyShares();
-  }, [open, onLoadMyShares]);
+    onLoadMySharesRef.current();
+  }, [open]);
 
   if (!open) return null;
 

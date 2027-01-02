@@ -440,7 +440,7 @@ export function App() {
               categoriesLoading={categoriesLoading}
               myShares={myShares}
               loadingShares={loadingShares}
-              onLoadMyShares={() => void loadMyShares()}
+              onLoadMyShares={loadMyShares}
               onCreateShare={createShare}
               onDeleteShare={deleteShare}
               onPreviewShare={previewShare}
