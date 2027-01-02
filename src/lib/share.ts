@@ -98,19 +98,35 @@ export function getBillDisplayTitle(bill: { title: string; created_at: string })
   return cleanTitle || `Stock Bill — ${formatBillDate(bill.created_at)}`;
 }
 
-export function formatBillShareText(bill: BillWithItems): string {
+export interface FormatBillShareOptions {
+  includePrices?: boolean;
+}
+
+export function formatBillShareText(
+  bill: BillWithItems,
+  options?: FormatBillShareOptions
+): string {
+  const includePrices = options?.includePrices ?? true;
   const heading = bill.title.trim() ? `Stock Bill: ${bill.title.trim()}` : 'Stock Bill';
   const dateLine = `Date: ${formatBillDate(bill.created_at)}`;
   const separator = '--------------------------------';
 
   const itemLines = bill.bill_items.map((item, idx) => {
+    if (!includePrices) {
+      return `${idx + 1}. ${item.product_name} — Qty: ${item.qty}`;
+    }
     const unitPaise = dbPriceToPaise(item.unit_price);
     const amountPaise = dbPriceToPaise(item.amount);
     return `${idx + 1}. ${item.product_name}\n   ${item.qty} × ${formatINR(unitPaise)} = ${formatINR(amountPaise)}`;
   });
 
-  const totalPaise = dbPriceToPaise(bill.total);
   const totalQty = bill.bill_items.reduce((sum, item) => sum + item.qty, 0);
+  const footerLines = [`Items: ${bill.bill_items.length}  |  Total Qty: ${totalQty}`];
+
+  if (includePrices) {
+    const totalPaise = dbPriceToPaise(bill.total);
+    footerLines.push(`GRAND TOTAL: ${formatINR(totalPaise)}`);
+  }
 
   return [
     heading,
@@ -118,8 +134,7 @@ export function formatBillShareText(bill: BillWithItems): string {
     separator,
     ...itemLines,
     separator,
-    `Items: ${bill.bill_items.length}  |  Total Qty: ${totalQty}`,
-    `GRAND TOTAL: ${formatINR(totalPaise)}`,
+    ...footerLines,
   ].join('\n');
 }
 

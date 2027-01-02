@@ -7,31 +7,64 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
+import type {
+  CatalogImportResult,
+  CatalogSharePreview,
+  CatalogShareSummary,
+} from '../hooks/useCatalogShare';
 import { dbPriceToPaise, formatINR } from '../lib/money';
-import {
-  PRODUCT_CATEGORIES,
-  type Product,
-  type ProductCategory,
-  type ProductInput,
+import type {
+  Category,
+  Product,
+  ProductCategory,
+  ProductInput,
 } from '../types/database';
+import { CatalogShareModal } from './CatalogShareModal';
 import { CategoryBadge } from './CategoryBadge';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ManageCategoriesModal } from './ManageCategoriesModal';
 import { ProductFormModal } from './ProductFormModal';
 
 interface ProductsPageProps {
   products: Product[];
   loading: boolean;
   error: string | null;
+  categories: Category[];
+  categoriesLoading: boolean;
+  myShares: CatalogShareSummary[];
+  loadingShares: boolean;
+  onLoadMyShares: () => void;
+  onCreateShare: (options: {
+    label: string;
+    categories: string[] | null;
+    includePrices: boolean;
+  }) => Promise<{ data: CatalogShareSummary | null; error: string | null }>;
+  onDeleteShare: (id: string) => Promise<{ error: string | null }>;
+  onPreviewShare: (
+    code: string
+  ) => Promise<{ data: CatalogSharePreview | null; error: string | null }>;
+  onImportShare: (
+    code: string,
+    updateExisting: boolean
+  ) => Promise<{ data: CatalogImportResult | null; error: string | null }>;
   onRefresh: () => void;
+  onRefreshCategories: () => void;
   onAdd: (input: ProductInput) => Promise<{ data: Product | null; error: string | null }>;
   onUpdate: (
     id: string,
     input: ProductInput
   ) => Promise<{ data: Product | null; error: string | null }>;
   onDelete: (id: string) => Promise<{ error: string | null }>;
+  onAddCategory: (name: string) => Promise<{ data: Category | null; error: string | null }>;
+  onDeleteCategory: (
+    category: Category,
+    replacementCategory?: string
+  ) => Promise<{ error: string | null; reassigned: boolean }>;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -39,18 +72,45 @@ export function ProductsPage({
   products,
   loading,
   error,
+  categories,
+  categoriesLoading,
+  myShares,
+  loadingShares,
+  onLoadMyShares,
+  onCreateShare,
+  onDeleteShare,
+  onPreviewShare,
+  onImportShare,
   onRefresh,
+  onRefreshCategories,
   onAdd,
   onUpdate,
   onDelete,
+  onAddCategory,
+  onDeleteCategory,
   onToast,
 }: ProductsPageProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ProductCategory>('All');
   const [modalOpen, setModalOpen] = useState(false);
+  const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const categoryNames = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const c of categories) {
+      const key = c.name.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(c.name);
+      }
+    }
+    return list;
+  }, [categories]);
 
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -105,21 +165,43 @@ export function ProductsPage({
   return (
     <div className="space-y-4 pb-28">
       {/* Header row */}
-      <div className="flex items-center justify-between gap-3">
-        <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <h2 className="text-xl font-bold tracking-tight text-slate-900">Products</h2>
           <p className="text-xs text-slate-500">
             {products.length} {products.length === 1 ? 'item' : 'items'} in your list
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleOpenAdd}
-          className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 active:bg-teal-900"
-        >
-          <Plus className="h-4.5 w-4.5" />
-          Add Product
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShareModalOpen(true)}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            aria-label="Share or import product list"
+            title="Share or import product list"
+          >
+            <Share2 className="h-4 w-4 text-teal-700" />
+            <span className="hidden sm:inline">Share</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategoriesModalOpen(true)}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            aria-label="Manage categories"
+            title="Manage categories"
+          >
+            <Tag className="h-4 w-4 text-teal-700" />
+            <span className="hidden sm:inline">Categories</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 active:bg-teal-900"
+          >
+            <Plus className="h-4.5 w-4.5" />
+            Add
+          </button>
+        </div>
       </div>
 
       {/* Sticky search + category filter */}
@@ -146,7 +228,7 @@ export function ProductsPage({
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {(['All', ...PRODUCT_CATEGORIES] as const).map((cat) => {
+          {['All', ...categoryNames].map((cat) => {
             const active = categoryFilter === cat;
             return (
               <button
@@ -163,6 +245,15 @@ export function ProductsPage({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setCategoriesModalOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-teal-400 bg-teal-50/70 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+            aria-label="Add or delete categories"
+          >
+            <Plus className="h-3 w-3" />
+            Category
+          </button>
         </div>
       </div>
 
@@ -202,14 +293,24 @@ export function ProductsPage({
           <p className="mt-1 max-w-xs text-sm text-slate-500">
             Add your own cigarettes, tobacco, pan masala, and other shop items with prices in ₹.
           </p>
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="mt-5 inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800"
-          >
-            <Plus className="h-4.5 w-4.5" />
-            Add your first product
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800"
+            >
+              <Plus className="h-4.5 w-4.5" />
+              Add your first product
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareModalOpen(true)}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            >
+              <Share2 className="h-4 w-4 text-teal-700" />
+              Import via code
+            </button>
+          </div>
         </div>
       ) : filteredProducts.length === 0 ? (
         <div className="rounded-3xl border border-slate-200/80 bg-white px-6 py-12 text-center">
@@ -283,8 +384,51 @@ export function ProductsPage({
       <ProductFormModal
         open={modalOpen}
         editingProduct={editingProduct}
+        categories={categoryNames}
+        onOpenManageCategories={() => setCategoriesModalOpen(true)}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSave}
+      />
+
+      <ManageCategoriesModal
+        open={categoriesModalOpen}
+        categories={categories}
+        products={products}
+        loading={categoriesLoading}
+        onClose={() => setCategoriesModalOpen(false)}
+        onAdd={onAddCategory}
+        onDelete={async (category, replacement) => {
+          const res = await onDeleteCategory(category, replacement);
+          if (!res.error) {
+            if (categoryFilter === category.name) {
+              setCategoryFilter('All');
+            }
+            if (res.reassigned) {
+              onRefresh();
+            }
+          }
+          return res;
+        }}
+        onToast={onToast}
+      />
+
+      <CatalogShareModal
+        open={shareModalOpen}
+        categories={categories}
+        products={products}
+        myShares={myShares}
+        loadingShares={loadingShares}
+        onLoadMyShares={onLoadMyShares}
+        onCreateShare={onCreateShare}
+        onDeleteShare={onDeleteShare}
+        onPreviewShare={onPreviewShare}
+        onImportShare={onImportShare}
+        onImported={() => {
+          onRefreshCategories();
+          onRefresh();
+        }}
+        onClose={() => setShareModalOpen(false)}
+        onToast={onToast}
       />
 
       <ConfirmDialog

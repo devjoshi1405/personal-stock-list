@@ -35,7 +35,6 @@ import {
 } from '../lib/share';
 import {
   formatProductDisplayName,
-  PRODUCT_CATEGORIES,
   type BillWithItems,
   type DraftBillItem,
   type Product,
@@ -48,6 +47,7 @@ import { ListMetaModal } from './ListMetaModal';
 
 interface NewBillPageProps {
   products: Product[];
+  categories: string[];
   productsLoading: boolean;
   productsError: string | null;
   onRefreshProducts: () => void;
@@ -83,6 +83,7 @@ interface MergedRow {
 
 export function NewBillPage({
   products,
+  categories,
   productsLoading,
   productsError,
   onRefreshProducts,
@@ -495,7 +496,7 @@ export function NewBillPage({
             Added ({selectedItems.length})
           </button>
           <span className="h-4 w-px shrink-0 bg-slate-300" aria-hidden="true" />
-          {(['All', ...PRODUCT_CATEGORIES] as const).map((cat) => {
+          {['All', ...categories].map((cat) => {
             const active = categoryFilter === cat;
             return (
               <button

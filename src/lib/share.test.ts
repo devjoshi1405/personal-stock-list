@@ -48,6 +48,18 @@ describe('share & date utilities', () => {
     expect(text).toContain('GRAND TOTAL: ₹259.50');
   });
 
+  it('formats share text cleanly without prices when includePrices is false', () => {
+    const text = formatBillShareText(sampleBill, { includePrices: false });
+    expect(text).toContain('Stock Bill: Morning Order');
+    expect(text).toContain('1. Sample Brand (10 wali) — Qty: 2');
+    expect(text).toContain('2. Deleted Item (5 wali) — Qty: 3');
+    expect(text).toContain('Items: 2  |  Total Qty: 5');
+    expect(text).not.toContain('₹');
+    expect(text).not.toContain('GRAND TOTAL');
+    expect(text).not.toContain('259.50');
+    expect(text).not.toContain('19.83');
+  });
+
   it('builds a valid WhatsApp share URL', () => {
     const text = formatBillShareText(sampleBill);
     const url = buildWhatsAppUrl(text);

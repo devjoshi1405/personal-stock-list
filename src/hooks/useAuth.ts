@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseErrorMessage, supabase } from '../lib/supabase';
+import { seedDefaultCategoriesForUser } from './useCategories';
 
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
@@ -73,6 +74,9 @@ export function useAuth() {
     });
     if (signUpError) {
       return { error: getSupabaseErrorMessage(signUpError), needsEmailConfirmation: false };
+    }
+    if (data.user && data.session) {
+      void seedDefaultCategoriesForUser(data.user.id);
     }
     // If email confirmations are enabled, Supabase returns a user without a session.
     const needsEmailConfirmation = Boolean(data.user && !data.session);

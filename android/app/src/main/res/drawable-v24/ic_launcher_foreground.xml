@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportHeight="108"
+    android:viewportWidth="108">
+    <!-- Receipt body centered inside the 66dp adaptive icon safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,29h40c1.66,0 3,1.34 3,3v46l-5.33,-4l-5.34,4l-5.33,-4l-5.33,4l-5.34,-4l-5.33,4l-5.33,-4L31,78V32C31,30.34 32.34,29 34,29z" />
+    <!-- Top header bar -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M40.5,38h27a2.5,2.5 0,0 1,0 5h-27a2.5,2.5 0,0 1,0 -5z" />
+    <!-- Row 1 -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M40.5,48.5h15.5a2,2 0,0 1,0 4h-15.5a2,2 0,0 1,0 -4z" />
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M60.5,48.5h7a2,2 0,0 1,0 4h-7a2,2 0,0 1,0 -4z" />
+    <!-- Row 2 -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M40.5,56.5h15.5a2,2 0,0 1,0 4h-15.5a2,2 0,0 1,0 -4z" />
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M60.5,56.5h7a2,2 0,0 1,0 4h-7a2,2 0,0 1,0 -4z" />
+    <!-- Total line -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M40.5,64.5h27a1.5,1.5 0,0 1,0 3h-27a1.5,1.5 0,0 1,0 -3z" />
+</vector>

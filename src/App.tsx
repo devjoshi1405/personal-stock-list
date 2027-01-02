@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import {
   FileText,
   Loader2,
@@ -17,6 +19,8 @@ import { SetupNotice } from './components/SetupNotice';
 import { Toast, type ToastMessage, type ToastType } from './components/Toast';
 import { useAuth } from './hooks/useAuth';
 import { useBills } from './hooks/useBills';
+import { useCatalogShare } from './hooks/useCatalogShare';
+import { useCategories } from './hooks/useCategories';
 import { useProducts } from './hooks/useProducts';
 import {
   createDraftList,
@@ -27,7 +31,7 @@ import {
   type DraftStoreState,
 } from './lib/drafts';
 import { dbPriceToPaise } from './lib/money';
-import { offsetDateInputValue, toDateInputValue } from './lib/share';
+import { formatBillShareText, getBillDisplayTitle, offsetDateInputValue, toDateInputValue } from './lib/share';
 import { isSupabaseConfigured } from './lib/supabase';
 import type { AppTab, BillWithItems, DraftBillItem } from './types/database';
 
@@ -60,6 +64,23 @@ export function App() {
     deleteProduct,
   } = useProducts(user?.id);
   const {
+    categories,
+    categoryNames,
+    loading: categoriesLoading,
+    refreshCategories,
+    addCategory,
+    deleteCategory,
+  } = useCategories(user?.id);
+  const {
+    myShares,
+    loadingShares,
+    loadMyShares,
+    createShare,
+    deleteShare,
+    previewShare,
+    importShare,
+  } = useCatalogShare(user?.id);
+  const {
     bills,
     loading: billsLoading,
     error: billsError,
@@ -72,7 +93,10 @@ export function App() {
   const [draftStore, setDraftStore] = useState<DraftStoreState>(() => createInitialDraftStore());
   const loadedUserIdRef = useRef<string | null>(null);
   const [selectedBill, setSelectedBill] = useState<BillWithItems | null>(null);
-  const [printBill, setPrintBill] = useState<BillWithItems | null>(null);
+  const [printState, setPrintState] = useState<{ bill: BillWithItems | null; includePrices: boolean }>({
+    bill: null,
+    includePrices: false,
+  });
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -96,7 +120,7 @@ export function App() {
       loadedUserIdRef.current = null;
       setDraftStore(createInitialDraftStore());
       setSelectedBill(null);
-      setPrintBill(null);
+      setPrintState({ bill: null, includePrices: false });
       setTab('new-bill');
       return;
     }
@@ -263,12 +287,27 @@ export function App() {
     [handleCloseDraft, showToast]
   );
 
-  const handlePrintBill = useCallback((bill: BillWithItems) => {
-    setPrintBill(bill);
-    window.setTimeout(() => {
-      window.print();
-    }, 80);
-  }, []);
+  const handlePrintBill = useCallback(
+    (bill: BillWithItems, includePrices: boolean) => {
+      if (Capacitor.isNativePlatform()) {
+        const text = formatBillShareText(bill, { includePrices });
+        void Share.share({
+          title: getBillDisplayTitle(bill),
+          text,
+          dialogTitle: 'Share or Print Stock Bill',
+        }).catch(() => {
+          // User cancelled
+        });
+        showToast('info', 'Select a print or PDF app to print this bill.');
+        return;
+      }
+      setPrintState({ bill, includePrices });
+      window.setTimeout(() => {
+        window.print();
+      }, 80);
+    },
+    [showToast]
+  );
 
   const handleSignOut = useCallback(async () => {
     const res = await signOut();
@@ -362,6 +401,7 @@ export function App() {
           {tab === 'new-bill' && (
             <NewBillPage
               products={products}
+              categories={categoryNames}
               productsLoading={productsLoading}
               productsError={productsError}
               onRefreshProducts={() => void refreshProducts()}
@@ -396,10 +436,22 @@ export function App() {
               products={products}
               loading={productsLoading}
               error={productsError}
+              categories={categories}
+              categoriesLoading={categoriesLoading}
+              myShares={myShares}
+              loadingShares={loadingShares}
+              onLoadMyShares={() => void loadMyShares()}
+              onCreateShare={createShare}
+              onDeleteShare={deleteShare}
+              onPreviewShare={previewShare}
+              onImportShare={importShare}
               onRefresh={() => void refreshProducts()}
+              onRefreshCategories={() => void refreshCategories()}
               onAdd={addProduct}
               onUpdate={updateProduct}
               onDelete={deleteProduct}
+              onAddCategory={addCategory}
+              onDeleteCategory={deleteCategory}
               onToast={showToast}
             />
           )}
@@ -447,7 +499,7 @@ export function App() {
       </div>
 
       {/* Dedicated print/PDF receipt */}
-      <PrintReceipt bill={printBill} />
+      <PrintReceipt bill={printState.bill} includePrices={printState.includePrices} />
     </>
   );
 }

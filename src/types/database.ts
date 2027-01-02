@@ -1,6 +1,13 @@
-export type ProductCategory = 'Cigarette' | 'Tobacco' | 'Other';
+export type ProductCategory = string;
 
-export const PRODUCT_CATEGORIES: ProductCategory[] = ['Cigarette', 'Tobacco', 'Other'];
+export const DEFAULT_PRODUCT_CATEGORIES = ['Cigarette', 'Tobacco', 'Other'] as const;
+
+export interface Category {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: string;
+}
 
 export interface Product {
   id: string;

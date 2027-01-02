@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   Calendar,
   Copy,
+  Eye,
+  EyeOff,
   Files,
   MessageCircle,
   Pencil,
@@ -9,6 +11,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import { dbPriceToPaise, formatINR } from '../lib/money';
 import {
   buildWhatsAppUrl,
@@ -20,13 +24,20 @@ import {
 import type { BillWithItems } from '../types/database';
 import { ConfirmDialog } from './ConfirmDialog';
 
+const SHARE_PRICE_PREF_KEY = 'stock-bill:share-include-prices';
+
+function loadSharePricePref(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  return window.localStorage.getItem(SHARE_PRICE_PREF_KEY) === 'true';
+}
+
 interface BillDetailModalProps {
   bill: BillWithItems | null;
   onClose: () => void;
   onEdit: (bill: BillWithItems) => void;
   onDuplicate: (bill: BillWithItems) => void;
   onDelete: (id: string) => Promise<{ error: string | null }>;
-  onPrint: (bill: BillWithItems) => void;
+  onPrint: (bill: BillWithItems, includePrices: boolean) => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -41,23 +52,52 @@ export function BillDetailModal({
 }: BillDetailModalProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [includePrices, setIncludePrices] = useState<boolean>(() => loadSharePricePref());
 
   if (!bill) return null;
 
   const totalPaise = dbPriceToPaise(bill.total);
   const totalQty = bill.bill_items.reduce((sum, item) => sum + item.qty, 0);
-  const shareText = formatBillShareText(bill);
+  const shareText = formatBillShareText(bill, { includePrices });
+
+  const handleTogglePrices = () => {
+    setIncludePrices((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SHARE_PRICE_PREF_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const handleCopy = async () => {
     const ok = await copyTextToClipboard(shareText);
     if (ok) {
-      onToast('success', 'Bill copied as text.');
+      onToast(
+        'success',
+        includePrices ? 'Bill copied with prices.' : 'Bill copied without prices.'
+      );
     } else {
       onToast('error', 'Could not copy automatically. Please try again.');
     }
   };
 
-  const handleWhatsApp = () => {
+  const handleWhatsApp = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await Share.share({
+          title: getBillDisplayTitle(bill),
+          text: shareText,
+          dialogTitle: 'Share Stock Bill',
+        });
+        return;
+      } catch {
+        // User cancelled or share sheet unavailable — fall back gracefully
+        return;
+      }
+    }
     window.open(buildWhatsAppUrl(shareText), '_blank', 'noopener,noreferrer');
   };
 
@@ -143,7 +183,7 @@ export function BillDetailModal({
             </ul>
           </div>
 
-          {/* Footer: total + share + manage actions */}
+          {/* Footer: total + share price toggle + share + manage actions */}
           <div className="border-t border-slate-100 bg-slate-50/70 p-5 pt-4 rounded-b-3xl safe-pb space-y-3">
             <div className="flex items-baseline justify-between">
               <span className="text-sm font-semibold text-slate-600">Grand Total</span>
@@ -151,6 +191,39 @@ export function BillDetailModal({
                 {formatINR(totalPaise)}
               </span>
             </div>
+
+            {/* Include prices toggle for Copy / WhatsApp / Print */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includePrices}
+              onClick={handleTogglePrices}
+              className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                includePrices
+                  ? 'border-teal-300 bg-teal-50/80 text-teal-900'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2 text-xs font-semibold">
+                {includePrices ? (
+                  <Eye className="h-4 w-4 text-teal-700" />
+                ) : (
+                  <EyeOff className="h-4 w-4 text-slate-500" />
+                )}
+                Show prices when sharing / printing
+              </span>
+              <span
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  includePrices ? 'bg-teal-700' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-sm transition-transform ${
+                    includePrices ? 'translate-x-5.5' : 'translate-x-0.5'
+                  }`}
+                />
+              </span>
+            </button>
 
             {/* Share row */}
             <div className="grid grid-cols-3 gap-2">
@@ -164,15 +237,15 @@ export function BillDetailModal({
               </button>
               <button
                 type="button"
-                onClick={handleWhatsApp}
+                onClick={() => void handleWhatsApp()}
                 className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700"
               >
                 <MessageCircle className="h-4 w-4" />
-                WhatsApp
+                {Capacitor.isNativePlatform() ? 'Share' : 'WhatsApp'}
               </button>
               <button
                 type="button"
-                onClick={() => onPrint(bill)}
+                onClick={() => onPrint(bill, includePrices)}
                 className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
               >
                 <Printer className="h-4 w-4 text-slate-600" />

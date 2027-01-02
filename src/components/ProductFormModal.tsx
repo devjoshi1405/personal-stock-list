@@ -1,16 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import { AlertCircle, Loader2, Tag, X } from 'lucide-react';
 import { paiseToInputString, dbPriceToPaise, parsePriceToPaise } from '../lib/money';
-import {
-  PRODUCT_CATEGORIES,
-  type Product,
-  type ProductCategory,
-  type ProductInput,
-} from '../types/database';
+import type { Product, ProductCategory, ProductInput } from '../types/database';
 
 interface ProductFormModalProps {
   open: boolean;
   editingProduct: Product | null;
+  categories: ProductCategory[];
+  onOpenManageCategories: () => void;
   onClose: () => void;
   onSubmit: (input: ProductInput) => Promise<{ error: string | null }>;
 }
@@ -18,12 +15,14 @@ interface ProductFormModalProps {
 export function ProductFormModal({
   open,
   editingProduct,
+  categories,
+  onOpenManageCategories,
   onClose,
   onSubmit,
 }: ProductFormModalProps) {
   const [name, setName] = useState('');
   const [variant, setVariant] = useState('');
-  const [category, setCategory] = useState<ProductCategory>('Cigarette');
+  const [category, setCategory] = useState<ProductCategory>('');
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -40,12 +39,19 @@ export function ProductFormModal({
     } else {
       setName('');
       setVariant('');
-      setCategory('Cigarette');
+      setCategory(categories[0] ?? 'Other');
       setPrice('');
     }
-  }, [open, editingProduct]);
+  }, [open, editingProduct, categories]);
 
   if (!open) return null;
+
+  const selectableCategories =
+    editingProduct &&
+    editingProduct.category &&
+    !categories.some((c) => c.toLowerCase() === editingProduct.category.toLowerCase())
+      ? [editingProduct.category, ...categories]
+      : categories;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -54,6 +60,12 @@ export function ProductFormModal({
     const cleanName = name.trim();
     if (!cleanName) {
       setError('Please enter a product name.');
+      return;
+    }
+
+    const cleanCategory = category.trim();
+    if (!cleanCategory) {
+      setError('Please select or add a category.');
       return;
     }
 
@@ -68,7 +80,7 @@ export function ProductFormModal({
       const result = await onSubmit({
         name: cleanName,
         variant: variant.trim(),
-        category,
+        category: cleanCategory,
         pricePaise,
       });
       if (result.error) {
@@ -142,26 +154,47 @@ export function ProductFormModal({
           </div>
 
           <div>
-            <span className="block text-sm font-semibold text-slate-700">Category</span>
-            <div className="mt-1.5 grid grid-cols-3 gap-2">
-              {PRODUCT_CATEGORIES.map((cat) => {
-                const active = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`h-11 rounded-xl border text-sm font-semibold transition ${
-                      active
-                        ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
+            <div className="flex items-center justify-between">
+              <span className="block text-sm font-semibold text-slate-700">Category</span>
+              <button
+                type="button"
+                onClick={onOpenManageCategories}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-teal-700 transition hover:bg-teal-50"
+              >
+                <Tag className="h-3.5 w-3.5" />
+                Add / delete
+              </button>
             </div>
+
+            {selectableCategories.length === 0 ? (
+              <button
+                type="button"
+                onClick={onOpenManageCategories}
+                className="mt-1.5 flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-teal-400 bg-teal-50/70 text-sm font-semibold text-teal-800 hover:bg-teal-100"
+              >
+                + Add your first category
+              </button>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {selectableCategories.map((cat) => {
+                  const active = category === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`h-10 rounded-xl border px-3.5 text-sm font-semibold transition ${
+                        active
+                          ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>
